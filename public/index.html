@@ -609,6 +609,11 @@
       transform: scale(0.98);
     }
 
+    .submit-btn:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
+    }
+
     /* Footer */
     footer {
       border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -740,7 +745,7 @@
           <strong id="modalTotal">Rp 0</strong>
         </div>
 
-        <button type="submit" class="submit-btn">✅ Pesan Sekarang via WhatsApp</button>
+        <button type="submit" class="submit-btn">✅ Bayar Sekarang</button>
       </form>
     </div>
   </div>
@@ -761,8 +766,6 @@
     // =========================================
     // DATA PRODUK (Gampang Diedit Di Sini)
     // =========================================
-    const NOMOR_WA_ADMIN = "6281234567890"; // Ganti dengan nomor WA kamu (format 62...)
-
     const PRODUK = [
       { nama: "WhatsApp", harga: 3000, hargaCoret: 5000, icon: "💬", desk: "Nomor WA aktif, garansi", kategori: "Nokos" },
       { nama: "Instagram Followers", harga: 5000, hargaCoret: 10000, icon: "📸", desk: "Real Indo, proses cepat", kategori: "Sosmed" },
@@ -877,26 +880,44 @@
 
     orderQty.addEventListener("input", updateTotal);
 
-    orderForm.addEventListener("submit", (e) => {
+    orderForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!selectedProduct) return;
 
-      const nama = document.getElementById("buyerName").value.trim();
+      const submitBtn = orderForm.querySelector(".submit-btn");
+      const originalText = submitBtn.textContent;
       const kontak = document.getElementById("buyerContact").value.trim();
       const qty = Math.max(1, parseInt(orderQty.value) || 1);
-      const metode = document.getElementById("paymentMethod").value;
-      const total = formatRupiah(selectedProduct.harga * qty);
 
-      const pesan = `Halo *RIZKYNOKOS*! Saya mau order:%0A%0A` +
-        `• *Produk:* ${selectedProduct.nama}%0A` +
-        `• *Jumlah:* ${qty}%0A` +
-        `• *Total:* ${total}%0A` +
-        `• *Pembayaran:* ${metode}%0A` +
-        `• *Nama:* ${nama}%0A` +
-        `• *WA/Target:* ${kontak}%0A%0A` +
-        `Mohon segera diproses ya min! 🙏`;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "⏳ Memproses Pembayaran...";
 
-      .fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produk:selectedProduct.nama,harga:selectedProduct.harga*qty,wa:kontak})}).then(r=>r.json()).then(d=>window.open(d.pay_url||d.qr_url,'_blank'))
+      try {
+        const res = await fetch("/api/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            produk: selectedProduct.nama,
+            harga: selectedProduct.harga * qty,
+            wa: kontak,
+          }),
+        });
+
+        const d = await res.json();
+        const url = d.pay_url || d.qr_url;
+
+        if (url) {
+          window.open(url, "_blank");
+          tutupModal();
+        } else {
+          alert(d.message || "Link pembayaran tidak ditemukan.");
+        }
+      } catch (err) {
+        alert("Gagal terhubung ke server pembayaran. Coba lagi nanti.");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+      }
     });
 
     // Initial Load & Hide Spinner
