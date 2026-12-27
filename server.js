@@ -24,41 +24,37 @@ function cariQR(obj, out={}){
   if(!obj || typeof obj!=='object') return out;
   for(const [k,v] of Object.entries(obj)){
     if(typeof v==='string'){
-      if(/qr|pay|checkout|invoice/i.test(k) && /^https?:\/\//.test(v)) out.qr_url = out.qr_url||v;
+      if(/qr|pay|checkout|invoice|image|url/i.test(k) && /^https?:\/\//.test(v)) out.qr_url = out.qr_url||v;
       if(v.startsWith('000201')) out.qr_string = out.qr_string||v;
     } else if(typeof v==='object') cariQR(v, out);
   }
   return out;
 }
 async function loginAPI(){
-  const tries = [
-    [API+'/v1/auth/login', {email:ZEVAL_EMAIL, password:ZEVAL_PASS}],
-    [API+'/v1/auth/login', {username:ZEVAL_EMAIL, password:ZEVAL_PASS}],
-    [WEB+'/api/v1/auth/login', {email:ZEVAL_EMAIL, password:ZEVAL_PASS}],
-    [WEB+'/api/login', {email:ZEVAL_EMAIL, password:ZEVAL_PASS}],
-    [API+'/v1/login', {email:ZEVAL_EMAIL, password:ZEVAL_PASS}],
-  ];
-  for(const [u,b] of tries){
-    try{
-      const r = await jpost(u, {...b, ...(ZEVAL_PIN?{pin:ZEVAL_PIN}:{})});
-      const tok = r.j?.data?.token || r.j?.data?.access_token || r.j?.token || r.j?.access_token;
-      if(tok) return tok;
-    }catch(e){ console.log('loginAPI err', e.message); }
+  const paths = ['/v1/member/login','/v1/user/login','/v1/mitra/login','/v1/agent/login','/v1/auth/member/login','/v1/auth/login','/v1/login','/v1/signin','/v1/auth/signin','/v1/member/signin'];
+  for(const p of paths){
+    for(const b of [{email:ZEVAL_EMAIL,password:ZEVAL_PASS},{username:ZEVAL_EMAIL,password:ZEVAL_PASS}]){
+      try{
+        const r = await jpost(API+p, {...b, ...(ZEVAL_PIN?{pin:ZEVAL_PIN}:{})});
+        const tok = r.j?.data?.token || r.j?.data?.access_token || r.j?.token || r.j?.access_token || r.j?.data?.accessToken;
+        if(tok) return tok;
+      }catch(e){}
+    }
   }
   return '';
 }
 async function bikinViaAPI(order){
   const token = await loginAPI();
-  if(!token) throw new Error('Login API Zeval gagal. Buka /debug-login buat cek');
+  if(!token) throw new Error('Login API gagal. Buka /debug-api');
   order.token = token;
-  const tries = [API+'/v1/topup', API+'/v1/wallet/topup', API+'/v1/deposit', WEB+'/api/v1/topup', WEB+'/api/topup'];
-  for(const u of tries){
-    const r = await jpost(u, {amount:order.harga, nominal:order.harga, payment_method:'qris', method:'qris'}, token);
+  const tries = ['/v1/topup','/v1/saldo/topup','/v1/wallet/topup','/v1/deposit','/v1/balance/topup','/v1/payment/qris','/v1/qris/topup'];
+  for(const p of tries){
+    const r = await jpost(API+p, {amount:order.harga, nominal:order.harga, payment_method:'qris', method:'qris'}, token);
     const qr = cariQR(r.j);
     const id = r.j?.data?.id || r.j?.data?.topup_id || r.j?.id || '';
     if(qr.qr_url || qr.qr_string) return {...qr, topupId:String(id||'')};
   }
-  throw new Error('Bikin topup API gagal, endpoint belum ketemu');
+  throw new Error('Bikin topup API gagal. Buka /debug-api');
 }
 async function nomerinApi(method,p,body,extra={}){
   const res = await fetch(NOMERIN_URL+p,{method,headers:{'Authorization':'Bearer '+NOMERIN_KEY,'Content-Type':'application/json',...extra},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
@@ -85,30 +81,27 @@ async function refreshNomerin(order){
 app.get('/debug', async (req,res)=>{
   let webStatus='-';
   try{ const r=await fetch(WEB+'/auth/login'); webStatus=r.status; }catch(e){ webStatus=e.message; }
-  res.json({emailAda:!!ZEVAL_EMAIL, emailDepan:ZEVAL_EMAIL?ZEVAL_EMAIL.slice(0,3)+'***':'BELUM DIISI', passwordAda:!!ZEVAL_PASS, pinAda:!!ZEVAL_PIN, nomerinAda:!!NOMERIN_KEY, webZevalStatus:webStatus, pesan:!ZEVAL_EMAIL||!ZEVAL_PASS?'ZEVAL_EMAIL / ZEVAL_PASSWORD belum ada di Railway Variables':'Variable aman, tinggal test order'});
+  res.json({emailAda:!!ZEVAL_EMAIL, passwordAda:!!ZEVAL_PASS, pinAda:!!ZEVAL_PIN, nomerinAda:!!NOMERIN_KEY, webZevalStatus:webStatus, pesan:'Buka /debug-api'});
 });
-app.get('/debug-login', async (req,res)=>{
-  const coba = [
-    [API+'/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [API+'/api/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [API+'/v1/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/v1/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/user/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [API+'/v1/auth/login', {username:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-    [WEB+'/api/login', {username:ZEVAL_EMAIL,password:ZEVAL_PASS}],
-  ];
+app.get('/debug-api', async (req,res)=>{
+  const paths = ['/','/v1','/v1/docs','/docs','/v1/openapi.json','/openapi.json','/swagger','/v1/swagger','/health','/v1/health','/v1/member/login','/v1/user/login','/v1/mitra/login','/v1/agent/login','/v1/auth/signin','/v1/signin','/v1/auth/member/login','/v1/topup','/v1/saldo','/v1/balance','/v1/deposit','/v1/payment/qris','/v1/products','/v1/product','/v1/transactions','/v1/transaction'];
   const hasil=[];
-  for(const [u,b] of coba){
+  for(const p of paths){
     try{
-      const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(8000)});
+      const r=await fetch(API+p,{signal:AbortSignal.timeout(8000)});
       const t=await r.text();
-      hasil.push({url:u.replace(WEB,'WEB').replace(API,'API'), status:r.status, isi:t.slice(0,180)});
-    }catch(e){ hasil.push({url:u, error:e.message}); }
+      if(r.status!==404) hasil.push({path:p, method:'GET', status:r.status, isi:t.slice(0,200)});
+    }catch(e){ hasil.push({path:p, error:e.message}); }
   }
-  res.json(hasil);
+  const loginPaths = ['/v1/member/login','/v1/user/login','/v1/mitra/login','/v1/agent/login','/v1/auth/signin','/v1/signin','/v1/auth/member/login','/v1/member/signin'];
+  for(const p of loginPaths){
+    try{
+      const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:ZEVAL_EMAIL,password:ZEVAL_PASS}),signal:AbortSignal.timeout(8000)});
+      const t=await r.text();
+      hasil.push({path:p, method:'POST', status:r.status, isi:t.slice(0,200)});
+    }catch(e){}
+  }
+  res.json(hasil.length?hasil:[{pesan:'Semua 404, artinya path di atas belum ada yang bener'}]);
 });
 app.post('/api/create', async (req,res)=>{
   try{
