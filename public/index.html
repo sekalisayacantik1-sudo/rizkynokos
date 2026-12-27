@@ -1,1 +1,40 @@
-
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RIZKYNOKOS</title>
+<style>
+body{font-family:sans-serif;background:#0f0f1a;color:#fff;margin:0;padding:20px}
+h1{text-align:center}.card{background:#1c1c2e;padding:16px;border-radius:14px;margin:12px 0;display:flex;justify-content:space-between;align-items:center}
+button{background:#7c3aed;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:bold}
+#box{display:none;text-align:center;background:#fff;color:#000;padding:20px;border-radius:14px;margin-top:16px}
+#box img{width:260px;max-width:90%}
+</style></head><body>
+<h1>⚡ RIZKYNOKOS</h1><p style="text-align:center">Nokos Auto 24 Jam • Bayar QRIS • Langsung Diproses</p>
+<div id="list"></div>
+<div id="box"><h3>Scan QRIS nya</h3><img id="qr"><p id="info"></p><p id="status">Menunggu pembayaran...</p></div>
+<script>
+const produk=[
+{name:'WhatsApp',harga:3000},{name:'Telegram',harga:1500},
+{name:'Dana',harga:2000},{name:'TikTok',harga:1000},
+{name:'Facebook',harga:1000},{name:'Shopee',harga:1000},
+{name:'Tokopedia',harga:1500},{name:'Gojek',harga:1000},{name:'Grab',harga:1000}];
+const list=document.getElementById('list');
+produk.forEach(p=>{
+  const d=document.createElement('div');d.className='card';
+  d.innerHTML=`<span><b>${p.name}</b><br>Rp${p.harga.toLocaleString('id-ID')}</span>`;
+  const b=document.createElement('button');b.textContent='Beli';
+  b.onclick=()=>beli(p);d.appendChild(b);list.appendChild(d);
+});
+async function beli(p){
+  const wa=prompt('Nomor WhatsApp kamu?');
+  const r=await fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produk:p.name,harga:p.harga,wa})});
+  const d=await r.json();
+  document.getElementById('box').style.display='block';
+  document.getElementById('qr').src=d.qr_url;
+  document.getElementById('info').textContent=p.name+' - Rp'+p.harga.toLocaleString('id-ID');
+  const t=setInterval(async()=>{
+    const s=await (await fetch('/api/status/'+d.orderId)).json();
+    if(s.status==='paid'){clearInterval(t);document.getElementById('status').textContent='✅ LUNAS! Screenshot ini kirim ke admin ya';}
+  },4000);
+}
+</script></body></html>
