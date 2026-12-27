@@ -22,7 +22,7 @@ async function getBrowser(){
 }
 async function tungguEmail(page){
   for(let i=0;i<25;i++){
-    const ada = await page.evaluate(()=>!!document.querySelector('input[name="email"],input[type="email"],input[placeholder*="mail" i]')).catch(()=>false);
+    const ada = await page.evaluate(()=>!!document.querySelector('input[name="email"],input[type="email"],input[placeholder*="mail" i],input[placeholder*="Email"]')).catch(()=>false);
     if(ada) return true;
     await new Promise(r=>setTimeout(r,1500));
   }
@@ -33,8 +33,11 @@ async function loginDiPage(page){
   await tungguEmail(page);
   const emailSel='input[name="email"],input[type="email"],input[placeholder*="mail" i]';
   await page.waitForSelector(emailSel,{timeout:30000});
+  await page.click(emailSel);
   await page.type(emailSel,ZEVAL_EMAIL||'',{delay:40});
-  await page.type('input[name="password"],input[type="password"]',ZEVAL_PASS||'',{delay:40});
+  const passSel='input[name="password"],input[type="password"]';
+  await page.click(passSel);
+  await page.type(passSel,ZEVAL_PASS||'',{delay:40});
   await page.evaluate(()=>{const b=document.querySelector('button[type="submit"]')||[...document.querySelectorAll('button')].find(x=>/masuk|login/i.test(x.innerText)); if(b)b.click();});
   await new Promise(r=>setTimeout(r,4000));
   console.log('ZEVWEB abis login',page.url());
@@ -49,12 +52,19 @@ async function bikinTopupZev(order){
   try{
     await pastikanLogin(page);
     await page.goto(WEB+'/topup',{waitUntil:'domcontentloaded',timeout:60000});
-    await new Promise(r=>setTimeout(r,2000));
-    const input=await page.$('input[name="amount"],input[name="nominal"],input[type="number"],input[placeholder*="1000"],input[placeholder*="Nominal" i]');
-    if(input){await input.click({clickCount:3}); await input.type(String(order.harga));}
-    await new Promise(r=>setTimeout(r,800));
-    await page.evaluate(()=>{const el=[...document.querySelectorAll('*')].find(x=>x.children.length===0 && /QRIS/i.test(x.innerText||'') && !/khusus/i.test(x.innerText||'')); if(el){(el.closest('label')||el).click(); el.click();}});
-    await new Promise(r=>setTimeout(r,800));
+    await new Promise(r=>setTimeout(r,2500));
+    // isi nominal, fallback ke input pertama kalau selector meleset
+    let input = await page.$('input[name="amount"],input[name="nominal"],input[type="number"],input[placeholder*="1000"],input[placeholder*="Nominal" i],input[placeholder*="Minimal" i]');
+    if(!input) input = await page.$('input:not([type="hidden"])');
+    if(input){ await input.click({clickCount:3}); await page.keyboard.type(String(order.harga)); await page.evaluate(el=>{el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true}));}, input); }
+    await new Promise(r=>setTimeout(r,1000));
+    // pilih QRIS, klik barisnya
+    await page.evaluate(()=>{
+      const semua=[...document.querySelectorAll('*')].filter(x=>/QRIS/i.test(x.innerText||'') && !/khusus/i.test(x.innerText||''));
+      const el=semua[semua.length-1];
+      if(el){(el.closest('label')||el.closest('div')||el).click(); el.click();}
+    });
+    await new Promise(r=>setTimeout(r,1000));
     await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(x=>/topup|bayar|lanjut|buat|proses|konfirmasi/i.test(x.innerText||'')); if(b)b.click();});
     await page.waitForFunction(()=>/\/topup\/TOP/i.test(location.href),{timeout:30000}).catch(()=>{});
     console.log('ZEVWEB url bayar',page.url());
@@ -80,7 +90,7 @@ async function cekTopupPaid(order){
 }
 async function nomerinApi(method,p,body,extra={}){
   const res=await fetch(NOMERIN_URL+p,{method,headers:{'Authorization':'Bearer '+NOMERIN_KEY,'Content-Type':'application/json',...extra},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
-  const json=await res.json().catch(()=>({success:false})); return json;
+  return res.json().catch(()=>({success:false}));
 }
 async function getWAOffer(){
   if(offerCache&&Date.now()-offerCacheTime<5*60*1000) return offerCache;
@@ -102,6 +112,24 @@ app.get('/debug', async (req,res)=>{
   let browserStatus='belum dicoba';
   try{ const br=await getBrowser(); browserStatus='OK '+await br.version(); }catch(e){ browserStatus='GAGAL: '+e.message; }
   res.json({emailAda:!!ZEVAL_EMAIL, passwordAda:!!ZEVAL_PASS, nomerinAda:!!NOMERIN_KEY, browser:browserStatus});
+});
+app.get('/debug-zeval', async (req,res)=>{
+  const steps=[];
+  const br=await getBrowser(); const page=await br.newPage();
+  await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36');
+  try{
+    await page.goto(WEB+'/auth/login',{waitUntil:'domcontentloaded',timeout:60000});
+    await tungguEmail(page);
+    steps.push({step:'halaman login', url:page.url(), judul:await page.title(), adaEmail:await page.evaluate(()=>!!document.querySelector('input[type="email"],input[name="email"]'))});
+    await loginDiPage(page);
+    steps.push({step:'abis login', url:page.url()});
+    await page.goto(WEB+'/topup',{waitUntil:'domcontentloaded',timeout:60000});
+    await new Promise(r=>setTimeout(r,2000));
+    const info=await page.evaluate(()=>({url:location.href, judul:document.title, teks:document.body.innerText.slice(0,400), tombol:[...document.querySelectorAll('button')].map(b=>b.innerText.trim()).slice(0,10), input:[...document.querySelectorAll('input')].map(i=>i.placeholder||i.name||i.type)}));
+    steps.push({step:'halaman topup', ...info});
+  }catch(e){ steps.push({step:'error', pesan:e.message, url:page.url()}); }
+  await page.close().catch(()=>{});
+  res.json(steps);
 });
 app.post('/api/create', async (req,res)=>{
   try{
