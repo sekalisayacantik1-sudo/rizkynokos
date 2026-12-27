@@ -896,8 +896,7 @@
         `• *WA/Target:* ${kontak}%0A%0A` +
         `Mohon segera diproses ya min! 🙏`;
 
-      window.open(`https://wa.me/${NOMOR_WA_ADMIN}?text=${pesan}`, "_blank");
-      tutupModal();
+      .fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({produk:selectedProduct.nama,harga:selectedProduct.harga*qty,wa:kontak})}).then(r=>r.json()).then(d=>window.open(d.pay_url||d.qr_url,'_blank'))
     });
 
     // Initial Load & Hide Spinner
