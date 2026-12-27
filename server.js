@@ -49,7 +49,7 @@ async function loginAPI(){
 }
 async function bikinViaAPI(order){
   const token = await loginAPI();
-  if(!token) throw new Error('Login API Zeval gagal. Cek /debug');
+  if(!token) throw new Error('Login API Zeval gagal. Buka /debug-login buat cek');
   order.token = token;
   const tries = [API+'/v1/topup', API+'/v1/wallet/topup', API+'/v1/deposit', WEB+'/api/v1/topup', WEB+'/api/topup'];
   for(const u of tries){
@@ -58,7 +58,7 @@ async function bikinViaAPI(order){
     const id = r.j?.data?.id || r.j?.data?.topup_id || r.j?.id || '';
     if(qr.qr_url || qr.qr_string) return {...qr, topupId:String(id||'')};
   }
-  throw new Error('Bikin topup API gagal, endpoint belum ketemu. Cek Logs API');
+  throw new Error('Bikin topup API gagal, endpoint belum ketemu');
 }
 async function nomerinApi(method,p,body,extra={}){
   const res = await fetch(NOMERIN_URL+p,{method,headers:{'Authorization':'Bearer '+NOMERIN_KEY,'Content-Type':'application/json',...extra},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
@@ -83,28 +83,46 @@ async function refreshNomerin(order){
 }
 
 app.get('/debug', async (req,res)=>{
-  let apiStatus = '-';
-  try{ const r=await fetch(WEB+'/auth/login'); apiStatus = r.status; }catch(e){ apiStatus = e.message; }
-  res.json({
-    emailAda: !!ZEVAL_EMAIL, emailDepan: ZEVAL_EMAIL?ZEVAL_EMAIL.slice(0,3)+'***':'BELUM DIISI',
-    passwordAda: !!ZEVAL_PASS, pinAda: !!ZEVAL_PIN, nomerinAda: !!NOMERIN_KEY,
-    webZevalStatus: apiStatus,
-    pesan: !ZEVAL_EMAIL||!ZEVAL_PASS ? 'ZEVAL_EMAIL / ZEVAL_PASSWORD belum ada di Railway Variables' : 'Variable aman, tinggal test order'
-  });
+  let webStatus='-';
+  try{ const r=await fetch(WEB+'/auth/login'); webStatus=r.status; }catch(e){ webStatus=e.message; }
+  res.json({emailAda:!!ZEVAL_EMAIL, emailDepan:ZEVAL_EMAIL?ZEVAL_EMAIL.slice(0,3)+'***':'BELUM DIISI', passwordAda:!!ZEVAL_PASS, pinAda:!!ZEVAL_PIN, nomerinAda:!!NOMERIN_KEY, webZevalStatus:webStatus, pesan:!ZEVAL_EMAIL||!ZEVAL_PASS?'ZEVAL_EMAIL / ZEVAL_PASSWORD belum ada di Railway Variables':'Variable aman, tinggal test order'});
+});
+app.get('/debug-login', async (req,res)=>{
+  const coba = [
+    [API+'/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [API+'/api/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [API+'/v1/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/v1/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/auth/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/v1/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/user/login', {email:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [API+'/v1/auth/login', {username:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+    [WEB+'/api/login', {username:ZEVAL_EMAIL,password:ZEVAL_PASS}],
+  ];
+  const hasil=[];
+  for(const [u,b] of coba){
+    try{
+      const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(8000)});
+      const t=await r.text();
+      hasil.push({url:u.replace(WEB,'WEB').replace(API,'API'), status:r.status, isi:t.slice(0,180)});
+    }catch(e){ hasil.push({url:u, error:e.message}); }
+  }
+  res.json(hasil);
 });
 app.post('/api/create', async (req,res)=>{
   try{
     const {produk,harga,wa}=req.body||{}; const amount=Number(harga);
     if(!produk||!amount||!wa) return res.status(400).json({error:'Isi produk, harga, nomor WA dulu'});
-    if(!ZEVAL_EMAIL||!ZEVAL_PASS) return res.status(500).json({error:'ZEVAL_EMAIL / ZEVAL_PASSWORD belum diisi di Railway. Buka /debug buat cek'});
+    if(!ZEVAL_EMAIL||!ZEVAL_PASS) return res.status(500).json({error:'ZEVAL_EMAIL / ZEVAL_PASSWORD belum diisi. Buka /debug'});
     const id='RIZKY-'+Date.now();
-    const order={id,produk,harga:amount,wa,status:'pending',qr_url:'',qr_string:'',total_bayar:amount,number:null,otp_code:null,nomerinId:null,nomerin_status:null,token:''};
-    const qr = await bikinViaAPI(order);
-    order.qr_url = qr.qr_url||''; order.qr_string = qr.qr_string||''; order.topupId = qr.topupId||'';
+    const order={id,produk,harga:amount,wa,status:'pending',qr_url:'',qr_string:'',total_bayar:amount,number:null,otp_code:null,nomerinId:null,nomerin_status:null,token:'',topupId:''};
+    const qr=await bikinViaAPI(order);
+    order.qr_url=qr.qr_url||''; order.qr_string=qr.qr_string||''; order.topupId=qr.topupId||'';
     if(order.qr_string && !order.qr_url) order.qr_url='https://api.qrserver.com/v1/create-qr-code/?size=400x400&data='+encodeURIComponent(order.qr_string);
     orders.set(id,order);
     res.json({orderId:id, qr_url:order.qr_url, pay_url:order.qr_url, qr_string:order.qr_string, total_bayar:amount});
-  }catch(e){ console.log('CREATE ERR', e.message); res.status(500).json({error:e.message}); }
+  }catch(e){ console.log('CREATE ERR',e.message); res.status(500).json({error:e.message}); }
 });
 app.get('/api/status/:id', async (req,res)=>{
   const order=orders.get(req.params.id); if(!order) return res.json({status:'not_found'});
