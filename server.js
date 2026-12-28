@@ -390,6 +390,46 @@ app.get('/debug', async (req, res) => {
   });
 });
 
+app.get('/debug-login',
+  async (req, res) => {
+  const br = await getBrowser();
+  const page = await br.newPage();
+  const ua = 'Mozilla/5.0 (Windows NT 10.0;'
+    + ' Win64; x64) AppleWebKit/537.36'
+    + ' Chrome/131.0.0.0 Safari/537.36';
+  await page.setUserAgent(ua);
+  let hasil = {};
+  try {
+    await page.goto(WEB + '/auth/login', {
+      waitUntil: 'domcontentloaded',
+      timeout: 60000
+    });
+    await new Promise(r =>
+      setTimeout(r, 8000));
+    hasil = await page.evaluate(() => ({
+      url: location.href,
+      judul: document.title,
+      teks: document.body.innerText
+        .slice(0, 500),
+      input: [...document
+        .querySelectorAll('input')]
+        .map(i => ({
+          type: i.type,
+          name: i.name,
+          id: i.id,
+          ph: i.placeholder
+        })),
+      tombol: [...document
+        .querySelectorAll('button')]
+        .map(b => b.innerText.trim())
+    }));
+  } catch (e) {
+    hasil = { error: e.message };
+  }
+  await page.close().catch(() => {});
+  res.json(hasil);
+});
+
 app.post('/api/create',
   async (req, res) => {
   try {
