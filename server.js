@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('path');
 const app = express();
 const WEB = 'https://zevaldigital.com';
-const API = 'https://api.zevaldigital.com';
+const API = 'https://zevaldigital.com/api';
 const NOMERIN_URL = 'https://api.nomerin.id';
 const NOMERIN_KEY = process.env.NOKOS_API_KEY;
 const ambil = (...n) => {
