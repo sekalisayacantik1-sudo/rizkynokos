@@ -235,7 +235,7 @@ async function cekTopupPaid(order) {
     const ua = 'Mozilla/5.0 (Windows NT 10.0;'
       + ' Win64; x64) AppleWebKit/537.36'
       + ' Chrome/131.0.0.0 Safari/537.36';
-  await page.setUserAgent(ua);
+    await page.setUserAgent(ua);
     await pastikanLogin(page);
     await page.goto(
       WEB + order.topupPath, {
@@ -420,8 +420,23 @@ async function zevalFetch(
   return {
     status: res.status,
     json: json,
-    text: text.slice(0, 800)
+    text: text.slice(0, 500)
   };
+}
+
+async function zevalApiLogin() {
+  if (zevalToken || zevalCookie)
+    return true;
+  const r = await zevalFetch(
+    'POST', '/auth/login', {
+      email: ZEVAL_EMAIL,
+      password: ZEVAL_PASS
+    }
+  );
+  console.log('API LOGIN',
+    r.status,
+    r.json ? 'json' : r.text);
+  return !!(zevalToken || zevalCookie);
 }
 
 app.get('/debug', async (req, res) => {
@@ -442,40 +457,6 @@ app.get('/debug', async (req, res) => {
   });
 });
 
-app.get('/debug-api',
-  async (req, res) => {
-  const hasil = [];
-  const coba = [
-    ['POST', '/auth/login', {
-      email: ZEVAL_EMAIL,
-      password: ZEVAL_PASS
-    }],
-    ['GET', '/', null],
-    ['GET', '/openapi.json', null],
-    ['GET', '/docs', null]
-  ];
-  for (const [m, p, b] of coba) {
-    try {
-      const r = await zevalFetch(m, p, b);
-      hasil.push({
-        cara: m + ' ' + p,
-        status: r.status,
-        body: r.json || r.text
-      });
-    } catch (e) {
-      hasil.push({
-        cara: m + ' ' + p,
-        error: e.message
-      });
-    }
-  }
-  res.json({
-    tokenAda: !!zevalToken,
-    cookieAda: !!zevalCookie,
-    hasil: hasil
-  });
-});
-
 app.post('/api/create',
   async (req, res) => {
   try {
@@ -495,131 +476,7 @@ app.post('/api/create',
           + 'ZEVAL_PASSWORD belum diisi'
       });
     }
-    const id = 'RIZKY-' + Date.now();
-    const order = {
-      id: id,
-      produk: produk,
-      harga: amount,
-      wa: wa,
-      status: 'pending',
-      topupPath: null,
-      qr_url: '',
-      qr_string: '',
-      total_bayar: amount,
-      number: null,
-      otp_code: null,
-      nomerinId: null,
-      nomerin_status: null
-    };
-    const h = await bikinTopupZev(order);
-    order.topupPath = h.topupPath;
-    order.qr_url = h.qr_url;
-    order.qr_string = h.qr_string;
-    if (order.qr_string
-      && !order.qr_url) {
-      const enc = encodeURIComponent(
-        order.qr_string
-      );
-      order.qr_url = 'https://api.'
-        + 'qrserver.com/v1/'
-        + 'create-qr-code/'
-        + '?size=400x400&data=' + enc;
-    }
-    orders.set(id, order);
-    res.json({
-      orderId: id,
-      qr_url: order.qr_url,
-      pay_url: order.qr_url,
-      qr_string: order.qr_string,
-      total_bayar: amount,
-      topupPath: order.topupPath
-    });
-  } catch (e) {
-    console.log('CREATE ERR',
-      e.message);
-    res.status(500).json({
-      error: e.message
-    });
-  }
-});
-
-app.get('/api/status/:id',
-  async (req, res) => {
-  const o = orders.get(req.params.id);
-  if (!o) {
-    return res.json({
-      status: 'not_found'
-    });
-  }
-  if (o.status !== 'paid') {
-    const paid = await cekTopupPaid(o);
-    if (paid) o.status = 'paid';
-  }
-  if (o.status === 'paid') {
-    await ensureNomerin(o);
-    await refreshNomerin(o);
-  }
-  res.json({
-    status: o.status,
-    order: o
-  });
-});
-
-app.post('/webhook/nomerin',
-  (req, res) => {
-  const o = (req.body || {}).order || {};
-  if (o.external_id
-    && orders.has(o.external_id)) {
-    const or = orders.get(o.external_id);
-    or.number = o.number || or.number;
-    or.otp_code = o.otp_code
-      || or.otp_code;
-    or.nomerin_status = o.status;
-  }
-  res.json({ ok: true });
-});
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log('Jalan', PORT);
-});: [...document
-        .querySelectorAll('input')]
-        .map(i => ({
-          type: i.type,
-          name: i.name,
-          id: i.id,
-          ph: i.placeholder
-        })),
-      tombol: [...document
-        .querySelectorAll('button')]
-        .map(b => b.innerText.trim())
-    }));
-  } catch (e) {
-    hasil = { error: e.message };
-  }
-  await page.close().catch(() => {});
-  res.json(hasil);
-});
-
-app.post('/api/create',
-  async (req, res) => {
-  try {
-    const body = req.body || {};
-    const produk = body.produk;
-    const wa = body.wa;
-    const amount = Number(body.harga);
-    if (!produk || !amount || !wa) {
-      return res.status(400).json({
-        error: 'Isi produk, harga, '
-          + 'nomor WA dulu'
-      });
-    }
-    if (!ZEVAL_EMAIL || !ZEVAL_PASS) {
-      return res.status(500).json({
-        error: 'ZEVAL_EMAIL / '
-          + 'ZEVAL_PASSWORD belum diisi'
-      });
-    }
+    await zevalApiLogin().catch(() => {});
     const id = 'RIZKY-' + Date.now();
     const order = {
       id: id,
